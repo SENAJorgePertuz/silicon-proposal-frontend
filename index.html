@@ -1,0 +1,153 @@
+<!-- frontend/index.html -->
+ <!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Silicon Capital - Generador de Propuestas</title>
+  <style>
+    /* Estilos mínimos para una interfaz funcional y responsive */
+    body { font-family: Arial, sans-serif; max-width: 700px; margin: 40px auto; padding: 20px; }
+    h1 { color: #2c3e50; }
+    label { display: block; margin-top: 16px; font-weight: bold; }
+    input, select { width: 100%; padding: 8px; margin-top: 4px; box-sizing: border-box; }
+    button { margin-top: 24px; padding: 12px 24px; background: #3498db; color: white; border: none; cursor: pointer; }
+    button:hover { background: #2980b9; }
+    .toggles { margin-top: 16px; }
+    .toggle-item { margin: 8px 0; }
+    .error { color: red; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Generador de Propuesta - Silicon Capital</h1>
+
+  <!-- Formulario principal: captura datos del cliente y configuración de la propuesta -->
+  <form id="proposalForm">
+    <label for="company_name">Nombre de la empresa *</label>
+    <input type="text" id="company_name" required />
+
+    <label for="contact_name">Nombre de contacto *</label>
+    <input type="text" id="contact_name" required />
+
+    <label for="contact_email">Email *</label>
+    <input type="email" id="contact_email" required />
+
+    <label for="program">Programa *</label>
+    <select id="program" required>
+      <option value="EIC Accelerator">EIC Accelerator</option>
+      <option value="STEP Scale Up">STEP Scale Up</option>
+    </select>
+
+    <label for="proposal_date">Fecha de propuesta *</label>
+    <input type="date" id="proposal_date" required />
+
+    <!-- Controles para incluir/excluir secciones de la propuesta -->
+    <!-- Los valores de `data-tag` deben coincidir con los tags en las notas de template.pptx -->
+    <div class="toggles">
+      <h3>Secciones a incluir (opcional)</h3>
+      <div class="toggle-item">
+        <label><input type="checkbox" data-tag="about_eic_accelerator" checked /> About EIC Accelerator</label>
+      </div>
+      <div class="toggle-item">
+        <label><input type="checkbox" data-tag="step_scaleup_pricing" checked /> STEP Scale-Up Pricing</label>
+      </div>
+      <div class="toggle-item">
+        <label><input type="checkbox" data-tag="annex_a" /> Anexo A</label>
+      </div>
+      <!-- Agrega más según tu template -->
+    </div>
+
+    <!-- Entradas para tarifas personalizadas -->
+    <!-- Los campos numéricos se envían como enteros; los porcentajes como cadenas (ej. "9%") -->
+    <h3>Tarifas</h3>
+    <label for="setup_fee">Set-up fee (€) *</label>
+    <input type="number" id="setup_fee" value="6000" required min="0" />
+
+    <label for="short_fee">Short Application Success Fee (€) *</label>
+    <input type="number" id="short_fee" value="5000" required min="0" />
+
+    <label for="full_fee">Full Application Success Fee (€) *</label>
+    <input type="number" id="full_fee" value="2500" required min="0" />
+
+    <label for="grant_fee">Grant success fee (%) *</label>
+    <input type="text" id="grant_fee" value="9%" required placeholder="Ej: 9%" />
+
+    <label for="equity_fee">Equity success fee (%) *</label>
+    <input type="text" id="equity_fee" value="3%" required placeholder="Ej: 3%" />
+
+    <button type="submit">Generar y descargar propuesta</button>
+    <div id="error" class="error"></div>
+  </form>
+
+  <script>
+    // Establecer fecha por defecto = hoy (formato YYYY-MM-DD)
+    const today = new Date().toISOString().split('T')[0];
+    document.getElementById('proposal_date').value = today;
+
+    document.getElementById('proposalForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      document.getElementById('error').textContent = '';
+
+      // Recopilar estado de los toggles de secciones
+      // Cada checkbox debe tener un atributo `data-tag` que coincida con los tags en la plantilla PPTX
+      const toggles = {};
+      document.querySelectorAll('.toggle-item input[type="checkbox"]').forEach(cb => {
+        toggles[cb.dataset.tag] = cb.checked;
+      });
+
+      // Construir el payload conforme al contrato de la API (/render)
+      const payload = {
+        company_name: document.getElementById('company_name').value.trim(),
+        contact_name: document.getElementById('contact_name').value.trim(),
+        contact_email: document.getElementById('contact_email').value.trim(),
+        program: document.getElementById('program').value,
+        proposal_date: document.getElementById('proposal_date').value,
+        slide_toggles: toggles,
+        pricing_overrides: {
+          SETUP_FEE: parseInt(document.getElementById('setup_fee').value),
+          SHORT_FEE: parseInt(document.getElementById('short_fee').value),
+          FULL_FEE: parseInt(document.getElementById('full_fee').value),
+          GRANT_FEE: document.getElementById('grant_fee').value.trim(),
+          EQUITY_FEE: document.getElementById('equity_fee').value.trim()
+        }
+      };
+
+      // Validaciones básicas del lado del cliente (mejora UX, pero la API también valida)
+      if (!payload.company_name || !payload.contact_name || !payload.contact_email) {
+        document.getElementById('error').textContent = 'Todos los campos marcados con * son obligatorios.';
+        return;
+      }
+
+      try {
+        // ⚠️ IMPORTANTE: En producción, cambiar esta URL a: 'https://proposal.appsiliconcapital.com/render'
+        //const response = await fetch('http://localhost:8000/render', {
+        const response = await fetch('https://silicon-proposal-api.onrender.com/render', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        if (!response.ok) {
+          const errorText = await response.text();
+          throw new Error(`Error ${response.status}: ${errorText}`);
+        }
+
+        // Descargar el archivo PPTX generado
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        // Nombre de archivo seguro: reemplaza caracteres no alfanuméricos por guiones bajos
+        a.download = `SiliconCP_Proposal_${payload.company_name.replace(/[^a-z0-9]/gi, '_')}.pptx`;
+        document.body.appendChild(a);
+        a.click();
+        window.URL.revokeObjectURL(url);
+        document.body.removeChild(a);
+      } catch (err) {
+        console.error(err);
+        document.getElementById('error').textContent = 'Error al generar la propuesta: ' + err.message;
+      }
+    });
+  </script>
+</body>
+</html>
